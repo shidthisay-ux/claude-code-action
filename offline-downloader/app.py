@@ -1,7 +1,7 @@
 """เว็บแอปดาวน์โหลดวิดีโอเพื่อดูออฟไลน์ (ใช้ yt-dlp)
 ใช้กับเนื้อหาที่คุณมีสิทธิ์ดาวน์โหลดเท่านั้น และไม่รองรับสตรีมที่มี DRM
 """
-import threading, uuid
+import subprocess, threading, uuid
 from pathlib import Path
 from flask import Flask, jsonify, request, send_from_directory, render_template_string
 import yt_dlp
@@ -28,8 +28,9 @@ small{color:#999}a{color:#60a5fa}
 <small>ใช้กับเนื้อหาที่คุณมีสิทธิ์โหลดเท่านั้น ไม่รองรับสตรีมที่มี DRM</small>
 <form id="f"><br>
 <input id="url" placeholder="วางลิงก์วิดีโอหรือ .m3u8 ที่นี่" required>
-<select id="q"><option value="best">คุณภาพสูงสุด</option><option value="1080">1080p</option>
+<select id="q"><option value="best">คุณภาพสูงสุด</option><option value="2160">4K (2160p)</option><option value="1440">1440p</option><option value="1080">1080p</option>
 <option value="720">720p</option><option value="480">480p</option></select>
+<select id="up"><option value="0">ไม่ปรับขนาด</option><option value="1080">ปรับให้เป็น HD (1080p)</option><option value="2160">ปรับให้เป็น 4K</option></select>
 <label><input type="checkbox" id="subs" style="width:auto"> ซับไตเติล</label>
 <button>ดาวน์โหลด</button></form>
 <div id="jobs"></div>
@@ -37,7 +38,7 @@ small{color:#999}a{color:#60a5fa}
 const $=id=>document.getElementById(id);
 $('f').onsubmit=async e=>{e.preventDefault();
  await fetch('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({url:$('url').value,quality:$('q').value,subs:$('subs').checked})});
+ body:JSON.stringify({url:$('url').value,quality:$('q').value,subs:$('subs').checked,upscale:$('up').value})});
  $('url').value='';};
 async function poll(){const r=await (await fetch('/api/jobs')).json();
  $('jobs').innerHTML=r.map(j=>`<div class=job><b>${j.title||j.url}</b>
@@ -48,7 +49,18 @@ async function poll(){const r=await (await fetch('/api/jobs')).json();
 setInterval(poll,1000);poll();
 </script></html>"""
 
-def run(job_id, url, quality, subs):
+def upscale(job, src, target):
+    """ขยายภาพด้วย ffmpeg (lanczos + ลด noise + เพิ่มความคมเล็กน้อย)
+    หมายเหตุ: ไม่ได้เพิ่มรายละเอียดจริง แค่ทำให้ภาพเนียนและคมขึ้นเมื่อดูบนจอใหญ่"""
+    out = src.with_name(src.stem + f" [{target}p]" + src.suffix)
+    vf = f"hqdn3d=1.5:1.5:6:6,scale=-2:{target}:flags=lanczos,unsharp=5:5:0.6:5:5:0.0"
+    job["status"] = f"กำลังปรับเป็น {target}p"
+    subprocess.run(["ffmpeg", "-y", "-i", str(src), "-vf", vf, "-c:v", "libx264",
+                    "-preset", "medium", "-crf", "18", "-c:a", "copy", str(out)],
+                   check=True, capture_output=True)
+    return out
+
+def run(job_id, url, quality, subs, up=0):
     job = jobs[job_id]
     def hook(d):
         if d["status"] == "downloading":
@@ -72,7 +84,11 @@ def run(job_id, url, quality, subs):
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)
             job["title"] = info.get("title")
-            job["file"] = Path(ydl.prepare_filename(info)).with_suffix(".mp4").name
+            path = Path(ydl.prepare_filename(info)).with_suffix(".mp4")
+            h = info.get("height") or 0
+            if up and h and h < up:
+                path = upscale(job, path, up)
+            job["file"] = path.name
         job.update(status="เสร็จแล้ว", percent=100)
     except Exception as e:
         job.update(status="ล้มเหลว", error=str(e)[:300])
@@ -88,7 +104,7 @@ def download():
         return jsonify(error="ลิงก์ไม่ถูกต้อง"), 400
     jid = uuid.uuid4().hex[:8]
     jobs[jid] = dict(url=url, title=None, status="รอคิว", percent=0.0, speed="", file=None, error=None)
-    threading.Thread(target=run, args=(jid, url, d.get("quality", "best"), bool(d.get("subs"))), daemon=True).start()
+    threading.Thread(target=run, args=(jid, url, d.get("quality", "best"), bool(d.get("subs")), int(d.get("upscale") or 0)), daemon=True).start()
     return jsonify(id=jid)
 
 @app.get("/api/jobs")
