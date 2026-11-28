@@ -49,6 +49,15 @@ async function poll(){const r=await (await fetch('/api/jobs')).json();
 setInterval(poll,1000);poll();
 </script></html>"""
 
+def video_height(path):
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=height", "-of", "csv=p=0", str(path)],
+                           capture_output=True, text=True, check=True)
+        return int(r.stdout.strip())
+    except Exception:
+        return 0
+
 def upscale(job, src, target):
     """ขยายภาพด้วย ffmpeg (lanczos + ลด noise + เพิ่มความคมเล็กน้อย)
     หมายเหตุ: ไม่ได้เพิ่มรายละเอียดจริง แค่ทำให้ภาพเนียนและคมขึ้นเมื่อดูบนจอใหญ่"""
@@ -85,7 +94,7 @@ def run(job_id, url, quality, subs, up=0):
             info = ydl.extract_info(url, download=True)
             job["title"] = info.get("title")
             path = Path(ydl.prepare_filename(info)).with_suffix(".mp4")
-            h = info.get("height") or 0
+            h = video_height(path) or info.get("height") or 0
             if up and h and h < up:
                 path = upscale(job, path, up)
             job["file"] = path.name
