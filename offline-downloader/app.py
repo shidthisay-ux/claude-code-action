@@ -178,6 +178,16 @@ if __name__ == "__main__":
             if sk.connect_ex(("127.0.0.1", port)) != 0:
                 break
         port += 1
-    threading.Timer(1.2, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
-    print(f"เปิดที่ http://127.0.0.1:{port}  (ปิดหน้าต่างนี้เพื่อออกจากโปรแกรม)")
-    app.run(host="127.0.0.1", port=port)
+    url = f"http://127.0.0.1:{port}"
+    try:
+        import webview  # หน้าต่างโปรแกรมของตัวเอง (pywebview)
+    except ImportError:
+        webview = None
+    if webview:
+        threading.Thread(target=lambda: app.run(host="127.0.0.1", port=port), daemon=True).start()
+        webview.create_window("ตัวโหลดวิดีโอออฟไลน์", url, width=980, height=760, min_size=(600, 500))
+        webview.start()  # ปิดหน้าต่างแล้วโปรแกรมจะปิดเอง
+    else:  # ไม่มี pywebview: เปิดในเบราว์เซอร์แทน
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+        print(f"เปิดที่ {url}  (ปิดหน้าต่างนี้เพื่อออกจากโปรแกรม)")
+        app.run(host="127.0.0.1", port=port)
