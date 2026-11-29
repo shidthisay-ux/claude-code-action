@@ -1,0 +1,36 @@
+name: Build downloader exe
+
+on:
+  push:
+    paths:
+      - "offline-downloader/**"
+      - ".github/workflows/build-downloader-exe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        working-directory: offline-downloader
+        run: pip install -r requirements.txt pyinstaller
+      - name: Build exe
+        working-directory: offline-downloader
+        run: pyinstaller --onefile --noconsole --name VideoDownloader --collect-all yt_dlp app.py
+      - name: Add ffmpeg
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress
+          $bin = Split-Path (Get-Command ffmpeg.exe).Source
+          Copy-Item "$bin\ffmpeg.exe","$bin\ffprobe.exe" offline-downloader\dist\
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VideoDownloader-windows
+          path: offline-downloader/dist/

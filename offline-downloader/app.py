@@ -8,6 +8,7 @@ import yt_dlp
 
 BASE_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
 DOWNLOAD_DIR = BASE_DIR / "downloads"
+os.environ["PATH"] = str(BASE_DIR) + os.pathsep + os.environ.get("PATH", "")  # ใช้ ffmpeg ที่วางข้าง exe
 DOWNLOAD_DIR.mkdir(exist_ok=True)
 app = Flask(__name__)
 jobs = {}
