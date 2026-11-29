@@ -1,12 +1,13 @@
 """เว็บแอปดาวน์โหลดวิดีโอเพื่อดูออฟไลน์ (ใช้ yt-dlp)
 ใช้กับเนื้อหาที่คุณมีสิทธิ์ดาวน์โหลดเท่านั้น และไม่รองรับสตรีมที่มี DRM
 """
-import os, queue, subprocess, threading, uuid
+import os, queue, subprocess, sys, threading, uuid, webbrowser
 from pathlib import Path
 from flask import Flask, jsonify, request, send_from_directory, render_template_string
 import yt_dlp
 
-DOWNLOAD_DIR = Path(__file__).parent / "downloads"
+BASE_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+DOWNLOAD_DIR = BASE_DIR / "downloads"
 DOWNLOAD_DIR.mkdir(exist_ok=True)
 app = Flask(__name__)
 jobs = {}
@@ -170,4 +171,13 @@ def list_jobs(): return jsonify(list(jobs.values())[::-1])
 def files(name): return send_from_directory(DOWNLOAD_DIR, name, as_attachment=True)
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000)
+    import socket
+    port = 5000
+    while port < 5020:  # หาพอร์ตว่าง ถ้าเปิดแอปซ้อน
+        with socket.socket() as sk:
+            if sk.connect_ex(("127.0.0.1", port)) != 0:
+                break
+        port += 1
+    threading.Timer(1.2, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
+    print(f"เปิดที่ http://127.0.0.1:{port}  (ปิดหน้าต่างนี้เพื่อออกจากโปรแกรม)")
+    app.run(host="127.0.0.1", port=port)
